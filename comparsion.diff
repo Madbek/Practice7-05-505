@@ -1,0 +1,253 @@
+diff --git a/src/ru/gr0550x/lec6/application/CalculationService.java b/src/ru/gr0550x/lec6/application/CalculationService.java
+index 718bdc4..447843b 100644
+--- a/src/ru/gr0550x/lec6/application/CalculationService.java
++++ b/src/ru/gr0550x/lec6/application/CalculationService.java
+@@ -1,10 +1,6 @@
+ package ru.gr0550x.lec6.application;
+ 
+-import ru.gr0550x.lec6.domain.Calculation;
+-import ru.gr0550x.lec6.domain.CalculationRepository;
+-import ru.gr0550x.lec6.domain.FormulaParser;
+-import ru.gr0550x.lec6.domain.IntegrationMethod;
+-import ru.gr0550x.lec6.domain.Integrator;
++import ru.gr0550x.lec6.domain.*;
+ 
+ import java.util.List;
+ import java.util.function.DoubleUnaryOperator;
+@@ -20,7 +16,7 @@ public class CalculationService {
+ 
+     // Разбирает формулу, вычисляет интеграл и сохраняет расчёт
+     public Calculation calculate(String formula, double lower, double upper,
+-                                 int intervals, IntegrationMethod method) {
++                                 int intervals, MethodRealisation method) {
+         DoubleUnaryOperator f = parser.parse(formula);
+         double result = Integrator.integrate(f, lower, upper, intervals, method);
+         Calculation calculation = new Calculation(formula, lower, upper, intervals, method, result);
+diff --git a/src/ru/gr0550x/lec6/domain/Calculation.java b/src/ru/gr0550x/lec6/domain/Calculation.java
+index c1a5359..1980d28 100644
+--- a/src/ru/gr0550x/lec6/domain/Calculation.java
++++ b/src/ru/gr0550x/lec6/domain/Calculation.java
+@@ -6,11 +6,11 @@ public class Calculation {
+     private final double lower;             // нижний предел a
+     private final double upper;             // верхний предел b
+     private final int intervals;            // число отрезков n
+-    private final IntegrationMethod method;
++    private final String method;
+     private final double result;            // значение интеграла
+ 
+     public Calculation(String formula, double lower, double upper,
+-                       int intervals, IntegrationMethod method, double result) {
++                       int intervals, MethodRealisation method, double result) {
+         if (formula == null || formula.isBlank())
+             throw new IllegalArgumentException("Формула не может быть пустой");
+         if (method == null)
+@@ -19,7 +19,7 @@ public class Calculation {
+         this.lower = lower;
+         this.upper = upper;
+         this.intervals = intervals;
+-        this.method = method;
++        this.method = method.name();
+         this.result = result;
+     }
+ 
+@@ -27,6 +27,6 @@ public class Calculation {
+     public double getLower()              { return lower; }
+     public double getUpper()              { return upper; }
+     public int getIntervals()             { return intervals; }
+-    public IntegrationMethod getMethod()  { return method; }
++    public String getMethod()  { return method; }
+     public double getResult()             { return result; }
+ }
+\ No newline at end of file
+diff --git a/src/ru/gr0550x/lec6/domain/IntegrationMethod.java b/src/ru/gr0550x/lec6/domain/IntegrationMethod.java
+index a4c0ea6..6931dd1 100644
+--- a/src/ru/gr0550x/lec6/domain/IntegrationMethod.java
++++ b/src/ru/gr0550x/lec6/domain/IntegrationMethod.java
+@@ -1,18 +1,8 @@
+ package ru.gr0550x.lec6.domain;
+ 
+-public enum IntegrationMethod {
+-    RECTANGLES("Средних прямоугольников"),
+-    TRAPEZOIDS("Трапеций"),
+-    SIMPSON("Симпсона");
++import java.util.function.DoubleUnaryOperator;
+ 
+-    private final String label;
++public interface IntegrationMethod {
++    double calculate(DoubleUnaryOperator f, double a, double b, int n);
+ 
+-    IntegrationMethod(String label) {
+-        this.label = label;
+-    }
+-
+-    @Override
+-    public String toString() {
+-        return label;                       // так название показывается в JComboBox
+-    }
+ }
+\ No newline at end of file
+diff --git a/src/ru/gr0550x/lec6/domain/Integrator.java b/src/ru/gr0550x/lec6/domain/Integrator.java
+index 04348d8..4d8102f 100644
+--- a/src/ru/gr0550x/lec6/domain/Integrator.java
++++ b/src/ru/gr0550x/lec6/domain/Integrator.java
+@@ -8,43 +8,13 @@ public final class Integrator {
+     private Integrator() { }                // утилитарный класс: экземпляры не создаём
+ 
+     public static double integrate(DoubleUnaryOperator f, double a, double b,
+-                                   int n, IntegrationMethod method) {
++                                   int n, MethodRealisation method) {
+         if (!(a < b))
+             throw new IllegalArgumentException("Нижний предел должен быть меньше верхнего");
+         if (n < 1)
+             throw new IllegalArgumentException("Число отрезков должно быть не меньше 1");
+ 
+-        double h = (b - a) / n;                 // длина одного отрезка разбиения
+-        double sum = 0;
+-
+-        switch (method) {
+-            case RECTANGLES -> {
+-                // Значение функции в середине каждого отрезка
+-                for (int i = 0; i < n; i++) {
+-                    sum += f.applyAsDouble(a + (i + 0.5) * h);
+-                }
+-                sum *= h;
+-            }
+-            case TRAPEZOIDS -> {
+-                // Концы отрезка входят с весом 1/2, внутренние узлы с весом 1
+-                sum = (f.applyAsDouble(a) + f.applyAsDouble(b)) / 2;
+-                for (int i = 1; i < n; i++) {
+-                    sum += f.applyAsDouble(a + i * h);
+-                }
+-                sum *= h;
+-            }
+-            case SIMPSON -> {
+-                if (n % 2 != 0)
+-                    throw new IllegalArgumentException("Для метода Симпсона число отрезков должно быть чётным");
+-                // Узлы с нечётным номером весят 4, внутренние с чётным номером весят 2
+-                sum = f.applyAsDouble(a) + f.applyAsDouble(b);
+-                for (int i = 1; i < n; i++) {
+-                    double weight = (i % 2 == 1) ? 4 : 2;
+-                    sum += weight * f.applyAsDouble(a + i * h);
+-                }
+-                sum *= h / 3;
+-            }
+-        }
++        var sum = method.method().calculate(f, a, b, n);
+ 
+         // Разрыв или неопределённость функции на отрезке дают NaN или бесконечность
+         if (!Double.isFinite(sum))
+diff --git a/src/ru/gr0550x/lec6/domain/MethodRealisation.java b/src/ru/gr0550x/lec6/domain/MethodRealisation.java
+new file mode 100644
+index 0000000..520b148
+--- /dev/null
++++ b/src/ru/gr0550x/lec6/domain/MethodRealisation.java
+@@ -0,0 +1,6 @@
++package ru.gr0550x.lec6.domain;
++
++public record MethodRealisation(String name, IntegrationMethod method) {
++    @Override
++    public String toString() { return name; }
++}
+diff --git a/src/ru/gr0550x/lec6/domain/MethodRealisations.java b/src/ru/gr0550x/lec6/domain/MethodRealisations.java
+new file mode 100644
+index 0000000..6fbf194
+--- /dev/null
++++ b/src/ru/gr0550x/lec6/domain/MethodRealisations.java
+@@ -0,0 +1,45 @@
++package ru.gr0550x.lec6.domain;
++
++import java.util.List;
++import java.util.function.DoubleUnaryOperator;
++
++public final class MethodRealisations {
++    private MethodRealisations(){ }
++
++    public static List<MethodRealisation> standard(){
++        return List.of(
++                new MethodRealisation("Метод средних прямоугольников", (f, a, b, n) -> {
++                    double h = (b - a) / n;                 // длина одного отрезка разбиения
++                    double sum = 0;
++                    for (int i = 0; i < n; i++) {
++                        sum += f.applyAsDouble(a + (i + 0.5) * h);
++                    }
++                    return sum * h;
++                }),
++                new MethodRealisation("Метод трапеции", (f, a, b, n) -> {
++                    double h = (b - a) / n;                 // длина одного отрезка разбиения
++                    double sum = 0;
++                    sum = (f.applyAsDouble(a) + f.applyAsDouble(b)) / 2;
++                    for (int i = 1; i < n; i++) {
++                        sum += f.applyAsDouble(a + i * h);
++                    }
++                    return sum * h;
++                }),
++                new MethodRealisation("Метод Симпсона", (f, a, b, n) -> {
++                    double h = (b - a) / n;                 // длина одного отрезка разбиения
++                    double sum = 0;
++                    if (n % 2 != 0)
++                        throw new IllegalArgumentException("Для метода Симпсона число отрезков должно быть чётным");
++                    // Узлы с нечётным номером весят 4, внутренние с чётным номером весят 2
++                    sum = f.applyAsDouble(a) + f.applyAsDouble(b);
++                    for (int i = 1; i < n; i++) {
++                        double weight = (i % 2 == 1) ? 4 : 2;
++                        sum += weight * f.applyAsDouble(a + i * h);
++                    }
++                    return sum * h / 3;
++                })
++        );
++
++    }
++
++}
+diff --git a/src/ru/gr0550x/lec6/ui/CalculatorView.java b/src/ru/gr0550x/lec6/ui/CalculatorView.java
+index 780c8b1..d7f544a 100644
+--- a/src/ru/gr0550x/lec6/ui/CalculatorView.java
++++ b/src/ru/gr0550x/lec6/ui/CalculatorView.java
+@@ -3,6 +3,7 @@ package ru.gr0550x.lec6.ui;
+ 
+ import ru.gr0550x.lec6.domain.Calculation;
+ import ru.gr0550x.lec6.domain.IntegrationMethod;
++import ru.gr0550x.lec6.domain.MethodRealisation;
+ 
+ import java.util.List;
+ 
+@@ -12,7 +13,7 @@ public interface CalculatorView {
+     String getLowerText();
+     String getUpperText();
+     String getIntervalsText();
+-    IntegrationMethod getMethod();
++    MethodRealisation getMethod();
+     Calculation getSelected();
+ 
+     void clearForm();
+diff --git a/src/ru/gr0550x/lec6/ui/CalculatorWindow.java b/src/ru/gr0550x/lec6/ui/CalculatorWindow.java
+index d9d013b..a6c3baf 100644
+--- a/src/ru/gr0550x/lec6/ui/CalculatorWindow.java
++++ b/src/ru/gr0550x/lec6/ui/CalculatorWindow.java
+@@ -4,6 +4,8 @@ package ru.gr0550x.lec6.ui;
+ import ru.gr0550x.lec6.application.CalculationService;
+ import ru.gr0550x.lec6.domain.Calculation;
+ import ru.gr0550x.lec6.domain.IntegrationMethod;
++import ru.gr0550x.lec6.domain.MethodRealisation;
++import ru.gr0550x.lec6.domain.MethodRealisations;
+ 
+ import javax.swing.*;
+ import java.awt.*;
+@@ -15,7 +17,7 @@ public class CalculatorWindow extends JFrame implements CalculatorView {
+     private final JTextField lowerField = new JTextField(10);
+     private final JTextField upperField = new JTextField(10);
+     private final JTextField intervalsField = new JTextField("100", 10);
+-    private final JComboBox<IntegrationMethod> methodBox = new JComboBox<>(IntegrationMethod.values());
++    private final JComboBox<MethodRealisation> methodBox = new JComboBox<>(MethodRealisations.standard().toArray(new MethodRealisation[0]));
+     private final JButton calculateButton = new JButton("Вычислить");
+     private final JButton deleteButton = new JButton("Удалить");
+     private final DefaultListModel<Calculation> listModel = new DefaultListModel<>();
+@@ -91,7 +93,7 @@ public class CalculatorWindow extends JFrame implements CalculatorView {
+     @Override public String getLowerText()          { return lowerField.getText(); }
+     @Override public String getUpperText()          { return upperField.getText(); }
+     @Override public String getIntervalsText()      { return intervalsField.getText(); }
+-    @Override public IntegrationMethod getMethod()  { return (IntegrationMethod) methodBox.getSelectedItem(); }
++    @Override public MethodRealisation getMethod()  { return (MethodRealisation) methodBox.getSelectedItem(); }
+     @Override public Calculation getSelected()      { return calculationList.getSelectedValue(); }
+ 
+     @Override
